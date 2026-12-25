@@ -1,10 +1,11 @@
 #include "timer.hpp"
 #include "steam.hpp"
+#include "cores.hpp"
 #include <cstdlib>
 #include <elf.h>
 #include <gtk/gtk.h>
 Timer timer;
-GtkWidget *game, *mode, *status, *button;
+GtkWidget *game, *mode, *status, *button, *cores;
 void show(const std::string &text) {
   if (!text.empty())
     gtk_label_set_text(GTK_LABEL(status), text.c_str());
@@ -50,15 +51,34 @@ void launch() {
   }
   char name[] = "./stellaris";
   char *argv[] = {name, nullptr};
+  bool limit = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(cores));
+  auto mask = physicalCores();
+  if (limit && !CPU_COUNT(&mask)) {
+    g_strfreev(env);
+    return show("No usable SMT pairs. Select Standard.");
+  }
+  GSpawnChildSetupFunc setup = +[](gpointer data) {
+    sched_setaffinity(0, sizeof(CoreMask), static_cast<CoreMask *>(data));
+  };
+  GPid pid = 0;
   GError *error = nullptr;
   if (!g_spawn_async(exe.parent_path().c_str(), argv, env, G_SPAWN_DEFAULT,
-                     nullptr, nullptr, nullptr, &error)) {
+                     limit ? setup : nullptr, &mask, &pid, &error)) {
     show(error->message);
     g_error_free(error);
   } else {
     const char *labels[] = {"standard", "jemalloc", "tcmalloc", "mimalloc"};
     timer.requested = labels[i < 0 ? 0 : i];
-    show("Launch requested. Load a save and pause.");
+    CoreMask actual{};
+    if (limit && (sched_getaffinity(pid, sizeof actual, &actual) ||
+                  !CPU_EQUAL(&actual, &mask))) {
+      timer.requested = "unverified";
+      show("Launch requested; CPU affinity could not be verified.");
+    } else {
+      if (limit)
+        timer.requested += "+cores";
+      show("Launch requested. Load a save and pause.");
+    }
   }
   g_strfreev(env);
 }
@@ -93,6 +113,10 @@ int main(int argc, char **argv) {
                  "TCMalloc (experimental)", "mimalloc 2 (experimental)"})
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(mode), s);
   gtk_combo_box_set_active(GTK_COMBO_BOX(mode), 0);
+  cores = add(gtk_check_button_new_with_label(
+      "One logical CPU per physical core (experimental)"));
+  auto mask = physicalCores();
+  gtk_widget_set_sensitive(cores, CPU_COUNT(&mask) > 0);
   auto run = add(gtk_button_new_with_label("Launch Stellaris"));
   add(gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
   add(gtk_label_new("2. With Tick Monitor enabled, select game.log if needed"));

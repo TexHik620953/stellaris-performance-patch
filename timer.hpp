@@ -7,12 +7,51 @@
 #include <ctime>
 #include <iomanip>
 #include <sstream>
+#include <algorithm>
+#include <vector>
+#include <cmath>
 namespace fs = std::filesystem;
 struct Timer {
   using Clock = std::chrono::steady_clock;
   fs::path log;
   fs::path history;
   std::string requested = "external", version;
+  std::string comparison() const {
+    if (history.empty() || version == "unknown" || requested == "external" ||
+        requested == "unverified" || requested == "standard")
+      return {};
+    std::ifstream csv(history);
+    std::vector<double> base, variant;
+    std::string line;
+    while (std::getline(csv, line)) {
+      std::replace(line.begin(), line.end(), ',', ' ');
+      std::istringstream row(line);
+      std::string stamp, build, mode;
+      int year, month, days;
+      double seconds;
+      if (!(row >> stamp >> build >> mode >> year >> month >> days >>
+            seconds) ||
+          build != version || year != (last - 1) / 12 ||
+          month != (last - 1) % 12 + 1 || days != 120 ||
+          !std::isfinite(seconds) || seconds <= 0)
+        continue;
+      if (mode == "standard")
+        base.push_back(120 / seconds);
+      if (mode == requested)
+        variant.push_back(120 / seconds);
+    }
+    if (base.empty() || variant.empty())
+      return " | No matched Standard";
+    auto median = [](std::vector<double> &a) {
+      std::sort(a.begin(), a.end());
+      return (a[(a.size() - 1) / 2] + a[a.size() / 2]) / 2;
+    };
+    std::ostringstream out;
+    out << " | " << std::showpos << std::fixed << std::setprecision(1)
+        << 100 * (median(variant) / median(base) - 1) << "% vs Std"
+        << " (" << variant.size() << "/" << base.size() << ")";
+    return out.str();
+  }
   bool save(double seconds) {
     if (history.empty())
       return true;
@@ -100,7 +139,7 @@ struct Timer {
         std::snprintf(buf, sizeof buf, "120 days / %.2f s = %.3f days/s",
                       seconds, 120 / seconds);
         return stop(std::string(buf) +
-                    (save(seconds) ? "" : " | CSV write failed"));
+                    (save(seconds) ? comparison() : " | CSV write failed"));
       }
       std::snprintf(buf, sizeof buf, "%d.%02d  |  %d/5  |  %.2f s", y, m, count,
                     seconds);

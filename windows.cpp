@@ -1,6 +1,7 @@
 #include "timer.hpp"
 #include "steam.hpp"
 #include <windows.h>
+#include "cores.hpp"
 
 #include <commdlg.h>
 #include <shlobj.h>
@@ -49,13 +50,17 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     control(2, 50,
             game.empty() ? L"Standard launch only. Start Steam first."
                          : game.c_str());
-    control(3, 80, L"Launch Stellaris", true);
-    control(4, 126, L"Select game.log (Tick Monitor required)", true);
+    auto cores = control(
+        9, 76, L"One logical CPU per physical core (experimental)", true);
+    SendMessageW(cores, BM_SETSTYLE, BS_AUTOCHECKBOX, TRUE);
+    EnableWindow(cores, physicalCores() != 0);
+    control(3, 106, L"Launch Stellaris", true);
+    control(4, 142, L"Select game.log (Tick Monitor required)", true);
     wchar_t docs[MAX_PATH];
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, docs)))
       logfile = fs::path(docs) / L"Paradox Interactive/Stellaris/logs/game.log";
-    control(5, 160, logfile.c_str());
-    button = control(6, 192, L"Measure 120 days", true);
+    control(5, 172, logfile.c_str());
+    button = control(6, 202, L"Measure 120 days", true);
     status = control(7, 234, L"Load a save and pause before measuring.");
     if (SUCCEEDED(
             SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, docs))) {
@@ -82,12 +87,22 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       STARTUPINFOW si{};
       si.cb = sizeof si;
       PROCESS_INFORMATION pi{};
+      bool limit = IsDlgButtonChecked(w, 9) == BST_CHECKED;
+      auto mask = physicalCores();
+      if (limit && !mask) {
+        show("No usable SMT pairs.");
+        break;
+      }
       if (CreateProcessW(game.c_str(), nullptr, nullptr, nullptr, FALSE, 0,
                          nullptr, game.parent_path().c_str(), &si, &pi)) {
+        bool ok = !limit || SetProcessAffinityMask(pi.hProcess, mask);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-        timer.requested = "standard";
-        show("Launch requested. Load a save and pause.");
+        timer.requested = !ok     ? "unverified"
+                          : limit ? "standard+cores"
+                                  : "standard";
+        show(ok ? "Launch requested. Load a save and pause."
+                : "Launched, but CPU affinity failed.");
       } else
         show("Launch failed: " + std::to_string(GetLastError()));
       break;

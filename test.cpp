@@ -1,7 +1,26 @@
 #include "timer.hpp"
 #include "steam.hpp"
+#include "cores.hpp"
 #include <cassert>
 int main() {
+  auto mask = physicalCores();
+#ifdef _WIN32
+  if (mask) {
+    DWORD_PTR allowed, system;
+    assert(GetProcessAffinityMask(GetCurrentProcess(), &allowed, &system));
+    assert((mask & allowed) == mask && mask != allowed);
+  }
+#else
+  if (CPU_COUNT(&mask)) {
+    CoreMask allowed{};
+    assert(sched_getaffinity(0, sizeof allowed, &allowed) == 0);
+    assert(CPU_COUNT(&mask) < CPU_COUNT(&allowed));
+    assert(sched_setaffinity(0, sizeof mask, &mask) == 0);
+    auto limited = physicalCores();
+    assert(CPU_COUNT(&limited) == 0);
+    assert(sched_setaffinity(0, sizeof allowed, &allowed) == 0);
+  }
+#endif
   auto dir =
       fs::temp_directory_path() /
       ("spp-" + std::to_string(Timer::Clock::now().time_since_epoch().count()));
@@ -54,5 +73,13 @@ int main() {
                std::string::npos);
     assert(!std::getline(csv, line));
   }
+  t.version = "4.6.2";
+  t.requested = "jemalloc";
+  t.last = 2607 * 12 + 12;
+  std::ofstream(t.history, std::ios::app)
+      << "1,4.6.2,jemalloc,2607,8,120,27.8885,4.3029\n"
+      << "2,4.6.2,jemalloc,2607,12,120,20.5870,5.8289\n"
+      << "3,4.6.2,standard,2607,12,120,19.2273,6.2411\n";
+  assert(t.comparison().find("-6.6% vs Std (1/1)") != std::string::npos);
   fs::remove_all(dir);
 }

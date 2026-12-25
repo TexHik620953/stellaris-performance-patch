@@ -6,7 +6,7 @@ root = Path(__file__).resolve().parent
 
 
 def package():
-    files = {name:root/name for name in ("README.md","measure.py","reuse.py","launch-jemalloc.sh","merge_lab.cpp")}
+    files = {name:root/name for name in ("README.md","measure.py","reuse.py","launch-jemalloc.sh","merge_lab.cpp","search_lab.cpp")}
     for name in ("blp_delay","blp_design"):
         descriptor = (root/name/"descriptor.mod").read_text(encoding="utf-8").strip()
         external = (root/(name+".mod")).read_text(encoding="utf-8").strip()
