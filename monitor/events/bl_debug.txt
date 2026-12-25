@@ -1,0 +1,10 @@
+namespace = bl_debug
+
+event = {
+    id = bl_debug.1
+    hide_window = yes
+    is_triggered_only = yes
+    immediate = {
+        log = "BL_MONTH [GetDate]"
+    }
+}

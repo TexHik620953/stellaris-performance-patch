@@ -1,0 +1,6 @@
+*.zip
+*.csv
+*.exe
+/spp
+/test
+__pycache__/

@@ -1,0 +1,3 @@
+NAI = {
+    SHIP_DESIGN_STALE_MONTHS = 48
+}

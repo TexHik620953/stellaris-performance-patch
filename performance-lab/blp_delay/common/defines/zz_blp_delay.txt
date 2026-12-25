@@ -1,0 +1,3 @@
+NGameplay = {
+    TRIGGERED_MODIFIER_UPDATE_DELAY = 10
+}
