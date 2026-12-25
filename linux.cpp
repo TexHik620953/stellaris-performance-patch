@@ -1,4 +1,5 @@
 #include "timer.hpp"
+#include "steam.hpp"
 #include <cstdlib>
 #include <elf.h>
 #include <gtk/gtk.h>
@@ -17,6 +18,8 @@ fs::path selected(GtkWidget *picker) {
   return f;
 }
 void launch() {
+  if (timer.running)
+    return show("Cancel the measurement first");
   auto exe = selected(game);
   if (exe.filename() != "stellaris" || access(exe.c_str(), X_OK))
     return show("Select the native stellaris executable");
@@ -52,8 +55,11 @@ void launch() {
                      nullptr, nullptr, nullptr, &error)) {
     show(error->message);
     g_error_free(error);
-  } else
+  } else {
+    const char *labels[] = {"standard", "jemalloc", "tcmalloc", "mimalloc"};
+    timer.requested = labels[i < 0 ? 0 : i];
     show("Launch requested. Load a save and pause.");
+  }
   g_strfreev(env);
 }
 int main(int argc, char **argv) {
@@ -72,9 +78,16 @@ int main(int argc, char **argv) {
       "1. Select stellaris and a launch mode (Steam must be running)"));
   game = add(gtk_file_chooser_button_new("Select stellaris",
                                          GTK_FILE_CHOOSER_ACTION_OPEN));
-  auto path = fs::path(g_get_home_dir()) /
-              ".local/share/Steam/steamapps/common/Stellaris/stellaris";
-  gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(game), path.c_str());
+  timer.history = fs::path(g_get_user_data_dir()) /
+                  "stellaris-performance-patch/results.csv";
+  for (auto rel : {".local/share/Steam", ".steam/steam",
+                   ".var/app/com.valvesoftware.Steam/data/Steam"}) {
+    auto path = discover(fs::path(g_get_home_dir()) / rel);
+    if (!path.empty()) {
+      gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(game), path.c_str());
+      break;
+    }
+  }
   mode = add(gtk_combo_box_text_new());
   for (auto s : {"Standard", "jemalloc (experimental)",
                  "TCMalloc (experimental)", "mimalloc 2 (experimental)"})
@@ -90,6 +103,19 @@ int main(int argc, char **argv) {
   gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(log), file.c_str());
   button = add(gtk_button_new_with_label("Measure 120 days"));
   status = add(gtk_label_new("Ready"));
+  auto history = add(gtk_button_new_with_label("Open results folder"));
+  g_signal_connect(history, "clicked", G_CALLBACK(+[](GtkButton *, gpointer) {
+                     auto dir = timer.history.parent_path();
+                     if (g_mkdir_with_parents(dir.c_str(), 0700))
+                       return show("Cannot create results folder");
+                     auto uri =
+                         g_filename_to_uri(dir.c_str(), nullptr, nullptr);
+                     if (!uri || !gtk_show_uri_on_window(
+                                     nullptr, uri, GDK_CURRENT_TIME, nullptr))
+                       show("Cannot open results folder");
+                     g_free(uri);
+                   }),
+                   nullptr);
   gtk_label_set_line_wrap(GTK_LABEL(status), TRUE);
   g_signal_connect(run, "clicked",
                    G_CALLBACK(+[](GtkButton *, gpointer) { launch(); }),

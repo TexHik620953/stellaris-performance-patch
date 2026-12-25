@@ -1,4 +1,5 @@
 #include "timer.hpp"
+#include "steam.hpp"
 #include <windows.h>
 
 #include <commdlg.h>
@@ -40,7 +41,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       return h;
     };
     control(1, 16, L"Select stellaris.exe", true);
-    control(2, 50, L"Standard launch only. Start Steam first.");
+    wchar_t steam[1024] = {};
+    DWORD bytes = sizeof steam;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath",
+                     RRF_RT_REG_SZ, nullptr, steam, &bytes) == ERROR_SUCCESS)
+      game = discover(steam);
+    control(2, 50,
+            game.empty() ? L"Standard launch only. Start Steam first."
+                         : game.c_str());
     control(3, 80, L"Launch Stellaris", true);
     control(4, 126, L"Select game.log (Tick Monitor required)", true);
     wchar_t docs[MAX_PATH];
@@ -49,6 +57,11 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     control(5, 160, logfile.c_str());
     button = control(6, 192, L"Measure 120 days", true);
     status = control(7, 234, L"Load a save and pause before measuring.");
+    if (SUCCEEDED(
+            SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, docs))) {
+      timer.history = fs::path(docs) / L"StellarisPerformancePatch/results.csv";
+      control(8, 265, L"Open results folder", true);
+    }
     SetTimer(w, 1, 50, nullptr);
     return 0;
   }
@@ -58,6 +71,10 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       pick(w, 2, game, L"Stellaris\0stellaris.exe\0");
       break;
     case 3: {
+      if (timer.running) {
+        show("Cancel the measurement first");
+        break;
+      }
       if (_wcsicmp(game.filename().c_str(), L"stellaris.exe")) {
         show("Select stellaris.exe");
         break;
@@ -69,6 +86,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                          nullptr, game.parent_path().c_str(), &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        timer.requested = "standard";
         show("Launch requested. Load a save and pause.");
       } else
         show("Launch failed: " + std::to_string(GetLastError()));
@@ -80,6 +98,15 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case 6:
       show(timer.running ? timer.stop("Stopped") : timer.begin(logfile));
       break;
+    case 8: {
+      std::error_code ec;
+      auto dir = timer.history.parent_path();
+      fs::create_directories(dir, ec);
+      if (ec || reinterpret_cast<INT_PTR>(ShellExecuteW(
+                    w, L"open", dir.c_str(), nullptr, nullptr, SW_SHOW)) <= 32)
+        show("Cannot open results folder");
+      break;
+    }
     }
     return 0;
   case WM_TIMER:
@@ -103,7 +130,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int n) {
   auto w = CreateWindowW(
       L"SPP", L"Stellaris Performance Patch | Windows benchmark",
       WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT,
-      CW_USEDEFAULT, 545, 315, nullptr, nullptr, app, nullptr);
+      CW_USEDEFAULT, 545, 350, nullptr, nullptr, app, nullptr);
   if (!w)
     return 2;
   ShowWindow(w, n);

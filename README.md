@@ -1,4 +1,15 @@
-# Stellaris Performance Patch · 0.1 preview
+# Stellaris Performance Patch · 0.2 preview
+
+[Сборки для Linux и Windows](https://github.com/TexHik620953/stellaris-performance-patch/releases)
+
+Приложение ищет игру в библиотеках Steam, включая дополнительные диски.
+При старте замера версия читается из `game.log`. Кнопка **Open results folder**
+открывает каталог с `results.csv`: Linux — `$XDG_DATA_HOME/stellaris-performance-patch`
+(обычно `~/.local/share/stellaris-performance-patch`), Windows —
+`%LOCALAPPDATA%\StellarisPerformancePatch`. Записываются только завершённые замеры.
+`requested_mode` обозначает последний запрошенный в окне режим запуска или
+`external`, если игра запущена отдельно. Для внешнего запуска используйте
+новое окно. Фактическая загрузка аллокатора и список модов не определяются.
 
 Отдельное приложение с английским интерфейсом. Ориентир — Stellaris 4.6.2.
 Игра и её файлы не входят в поставку. Начинайте с копии одиночной партии.

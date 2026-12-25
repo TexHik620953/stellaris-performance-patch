@@ -1,4 +1,5 @@
 #include "timer.hpp"
+#include "steam.hpp"
 #include <cassert>
 int main() {
   auto dir =
@@ -7,9 +8,25 @@ int main() {
   if (!fs::create_directory(dir))
     return 1;
   Timer t;
+  auto library = dir / "second drive";
+  auto game = library / "steamapps/common/Stellaris" /
+#ifdef _WIN32
+              "stellaris.exe";
+#else
+              "stellaris";
+#endif
+  fs::create_directories(game.parent_path());
+  fs::create_directories(dir / "steamapps");
+  std::ofstream(game).close();
+  std::ofstream(dir / "steamapps/libraryfolders.vdf")
+      << "\"path\"\t" << std::quoted(library.u8string()) << "\n";
+  assert(discover(dir) == game);
+  t.history = dir / "data/results.csv";
   auto f = dir / "game.log";
-  std::ofstream(f) << "BL_MONTH 2607.10.01\n";
+  std::ofstream(f)
+      << "Game Version: Corona Borealis v4.6.2\nBL_MONTH 2607.10.01\n";
   t.begin(f);
+  assert(t.version == "4.6.2");
   auto now = Timer::Clock::now();
   for (auto s : {"2607.11", "2607.12", "2608.01", "2608.02", "2608.03"}) {
     std::ofstream(f, std::ios::app) << "BL_MONTH " << s;
@@ -28,5 +45,14 @@ int main() {
   t.begin(f);
   std::ofstream(f).close();
   assert(t.tick().find("reset") != std::string::npos);
+  {
+    std::ifstream csv(t.history);
+    std::string line;
+    assert(std::getline(csv, line) && line.find("unix_time") == 0);
+    assert(std::getline(csv, line) &&
+           line.find(",4.6.2,external,2608,3,120,30.0000,4.0000") !=
+               std::string::npos);
+    assert(!std::getline(csv, line));
+  }
   fs::remove_all(dir);
 }
